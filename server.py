@@ -452,24 +452,29 @@ def _chat(token, message):
                     "reply": f"That quantity would cost at least ₹{total}, over ₹2,000. Would you like to confirm a larger order?",
                     "trace": trace, "budget_confirmation_needed": True,
                 }
-        return {
-            "reply": (
-                (
-                    (
-                        f"Your {diet_label} profile rules out {', '.join(requested_diet_conflicts)}. "
-                        if requested_diet_conflicts else
-                        (
-                            f"I couldn't find a dessert in {profile['city']} under ₹{budget} "
-                            "that matches your diet and allergen profile. "
-                            if dessert_request else
-                            "I couldn't find a safe dish matching that request within your current limits. "
-                        )
-                    )
-                )
-                + "I won't compromise your diet or allergen restrictions. Would you like a different dish or cuisine?"
-            ),
-            "trace": trace, "refused": True,
-        }
+        if requested_diet_conflicts:
+            profile_option = (
+                "Eggetarian or Non-vegetarian"
+                if requested_diet_conflicts == ["egg"] else "Non-vegetarian"
+            )
+            reply = (
+                f"Your {diet_label} profile excludes {', '.join(requested_diet_conflicts)}. "
+                "I won't add this request with your current profile. "
+                f"If you intended it, change Diet to {profile_option}; otherwise, ask for a "
+                f"{diet_label.lower()} option."
+            )
+        elif dessert_request:
+            reply = (
+                f"I couldn't find a dessert in {profile['city']} under ₹{budget} "
+                "that matches your diet and allergen profile. "
+                "I won't compromise those restrictions. Would you like a different dessert or price limit?"
+            )
+        else:
+            reply = (
+                "I couldn't find a safe dish matching that request within your current limits. "
+                "I won't compromise your diet or allergen restrictions. Would you like a different dish or cuisine?"
+            )
+        return {"reply": reply, "trace": trace, "refused": True}
     candidates.sort(
         key=lambda pair: (
             pair[0]["price"] * quantity > budget,

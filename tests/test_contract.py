@@ -283,7 +283,8 @@ class ContractTests(unittest.TestCase):
         _, response = self.request(
             "/api/chat", token=veg_token, body={"message": "chicken biryani"}
         )
-        self.assertIn("vegetarian profile rules out chicken", response["reply"])
+        self.assertIn("vegetarian profile excludes chicken", response["reply"])
+        self.assertIn("change Diet to Non-vegetarian", response["reply"])
         self.assertNotIn(
             "chicken",
             response.get("cart", {}).get("items", [{}])[0].get("name", "").lower(),

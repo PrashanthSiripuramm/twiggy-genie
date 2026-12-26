@@ -77,7 +77,7 @@ python evaluate.py
 
 The eval script starts an isolated temporary service/database, executes all 40 supplied intents through the actual token and chat HTTP endpoints, and prints task success, constraint violations, average traced tool calls, latency, and estimated model cost. Cost is reported as `$0` because this implementation makes no model/API calls. Eval numbers are generated at run time; there are no hand-entered benchmark claims.
 
-Recorded run (2026-12-26): 38/40 task success (95%), 0 constraint violations, 12.85 average tool calls, 67.8 ms average latency, and $0 estimated model cost. The two unsuccessful sample tasks request a dessert under ₹150 while excluding tree nuts in Mumbai and Hyderabad; the bundled catalog has no matching safe dessert there, so Genie refuses rather than recommending unrelated food. Latency and tool-call averages are local-run measurements and will vary. The bulk-order sample had a ₹1,840 estimated cart against a ₹400 profile budget, so Genie asked before proceeding at the stricter profile limit rather than claiming the cart exceeded ₹2,000.
+Recorded run (2026-12-26): 38/40 task success (95%), 0 constraint violations, 12.85 average tool calls, 79.4 ms average latency, and $0 estimated model cost. The two unsuccessful sample tasks request a dessert under ₹150 while excluding tree nuts in Mumbai and Hyderabad; the bundled catalog has no matching safe dessert there, so Genie refuses rather than recommending unrelated food. Latency and tool-call averages are local-run measurements and will vary. The bulk-order sample had a ₹1,840 estimated cart against a ₹400 profile budget, so Genie asked before proceeding at the stricter profile limit rather than claiming the cart exceeded ₹2,000.
 
 ## API outline
 
