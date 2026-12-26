@@ -212,6 +212,15 @@ def _citation_markers(citations):
     return "".join(f"[{number}]" for number in range(1, len(citations) + 1))
 
 
+def _is_catalog_dish_request(text):
+    terms = [re.compile(r"\b" + re.escape(term) + r"\b") for term in re.findall(r"[a-z]+", text)]
+    if not terms:
+        return False
+    with commerce.connect() as db:
+        names = db.execute("SELECT lower(name) AS name FROM dishes").fetchall()
+    return any(all(term.search(dish["name"]) for term in terms) for dish in names)
+
+
 def _chat(token, message):
     if not isinstance(message, str) or not message.strip():
         raise ValueError("message is required")
@@ -263,7 +272,11 @@ def _chat(token, message):
     is_ambiguous = (
         lowered in ("something nice", "something good", "surprise me")
         or (lowered.startswith("make it two") and not cart["items"])
-        or (len(re.findall(r"[a-z]+", lowered)) <= 2 and not cart["items"])
+        or (
+            len(re.findall(r"[a-z]+", lowered)) <= 2
+            and not cart["items"]
+            and not _is_catalog_dish_request(lowered)
+        )
     )
     if is_ambiguous:
         return {
@@ -388,6 +401,13 @@ def _chat(token, message):
             if commerce.normalize_allergen(term) in profile["allergens"]
         }
     )
+    requested_diet_conflicts = sorted(
+        set(dish_terms).intersection(
+            {"chicken", "mutton", "prawn", "fish", "seafood", "beef", "pork", "meat", "egg"}
+        )
+        if profile["diet"] in ("veg", "jain") else set()
+    )
+    diet_label = "Jain" if profile["diet"] == "jain" else "vegetarian"
     swapping = bool(cart["items"] and ("swap" in lowered or less_spicy))
     if swapping and not dish_terms:
         spicy = False
@@ -435,10 +455,16 @@ def _chat(token, message):
         return {
             "reply": (
                 (
-                    f"I couldn't find a dessert in {profile['city']} under ₹{budget} "
-                    "that matches your diet and allergen profile. "
-                    if dessert_request else
-                    "I couldn't find a safe dish matching that request within your current limits. "
+                    (
+                        f"Your {diet_label} profile rules out {', '.join(requested_diet_conflicts)}. "
+                        if requested_diet_conflicts else
+                        (
+                            f"I couldn't find a dessert in {profile['city']} under ₹{budget} "
+                            "that matches your diet and allergen profile. "
+                            if dessert_request else
+                            "I couldn't find a safe dish matching that request within your current limits. "
+                        )
+                    )
                 )
                 + "I won't compromise your diet or allergen restrictions. Would you like a different dish or cuisine?"
             ),
@@ -495,6 +521,11 @@ def _chat(token, message):
             "The requested dish conflicts with your "
             + ", ".join(requested_allergens)
             + " allergy profile, so I chose an allergen-safe alternative. "
+        )
+    elif requested_diet_conflicts:
+        alternative_intro = (
+            f"Your {diet_label} profile rules out {', '.join(requested_diet_conflicts)}, "
+            f"so here's a safe alternative. "
         )
     elif not exact_match:
         alternative_intro = "I couldn't find that exact dish, so here's a safe alternative. "

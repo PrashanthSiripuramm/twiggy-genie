@@ -64,6 +64,23 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(self.request("/api/cart", token=second)[1]["items"], [])
         self.assertEqual(self.request("/api/cart")[0], 401)
 
+    def test_initialize_restores_a_cleared_catalog_table(self):
+        original_db_path = commerce.DB_PATH
+        with tempfile.TemporaryDirectory(prefix="twiggy-reseed-") as directory:
+            commerce.DB_PATH = Path(directory) / "reseed.sqlite3"
+            try:
+                commerce.initialize()
+                with commerce.connect() as db:
+                    db.execute("DELETE FROM dishes")
+                commerce.initialize()
+                with commerce.connect() as db:
+                    restaurant_count = db.execute("SELECT COUNT(*) FROM restaurants").fetchone()[0]
+                    dish_count = db.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
+                self.assertEqual(restaurant_count, 120)
+                self.assertEqual(dish_count, 3000)
+            finally:
+                commerce.DB_PATH = original_db_path
+
     def test_signup_login_and_closed_restaurant_rejection(self):
         profile = {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 500}
         status, created = self.request(
@@ -250,6 +267,27 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("egg", response["cart"]["items"][0]["name"].lower())
         self.assertIn("egg allergy profile", response["reply"])
         self.assertIn("allergen-safe alternative", response["reply"])
+
+    def test_chat_recognizes_two_word_dish_and_explains_diet_conflict(self):
+        nonveg_token = self.new_token(city="Mumbai", diet="nonveg")
+        _, response = self.request(
+            "/api/chat", token=nonveg_token, body={"message": "chicken biryani"}
+        )
+        self.assertFalse(response.get("clarification_needed"))
+        self.assertTrue(response.get("awaiting_confirmation"))
+        dish_name = response["cart"]["items"][0]["name"].lower()
+        self.assertIn("chicken", dish_name)
+        self.assertIn("biryani", dish_name)
+
+        veg_token = self.new_token(city="Bengaluru", diet="veg")
+        _, response = self.request(
+            "/api/chat", token=veg_token, body={"message": "chicken biryani"}
+        )
+        self.assertIn("vegetarian profile rules out chicken", response["reply"])
+        self.assertNotIn(
+            "chicken",
+            response.get("cart", {}).get("items", [{}])[0].get("name", "").lower(),
+        )
 
     def test_chat_decline_invalidates_pending_confirmation(self):
         token = self.new_token()

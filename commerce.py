@@ -101,7 +101,6 @@ def initialize():
         )
         if db.execute("SELECT COUNT(*) FROM restaurants").fetchone()[0] == 0:
             restaurants = json.loads((DATA / "restaurants.json").read_text(encoding="utf-8"))
-            dishes = json.loads((DATA / "dishes.json").read_text(encoding="utf-8"))
             db.executemany(
                 "INSERT INTO restaurants VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
@@ -113,6 +112,9 @@ def initialize():
                     for item in restaurants
                 ],
             )
+
+        if db.execute("SELECT COUNT(*) FROM dishes").fetchone()[0] == 0:
+            dishes = json.loads((DATA / "dishes.json").read_text(encoding="utf-8"))
             db.executemany(
                 "INSERT INTO dishes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 [
