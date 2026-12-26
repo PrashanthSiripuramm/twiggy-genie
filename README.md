@@ -65,6 +65,7 @@ The server exposes `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
 - Cart additions are capped at ₹2,000. Preview also checks the user's default budget; Genie separately asks before requests above that profile limit.
 - Orders progress through `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` in ten-second simulator intervals; tracking advances status based on elapsed time. Cancellation is available before preparation.
 - Genie returns one clarification for an underspecified request, displays a preview, and does not place an order until the user explicitly says yes.
+- Recommendations are matched against dish names and dataset constraints. Dessert requests are restricted to dessert dishes, spicy requests rank higher spice levels first, and a safe substitute is explicitly identified when the requested dish conflicts with an allergy or is unavailable.
 - Recommendation and order-confirmation replies include numbered citations linking to the exact dish and restaurant records in the public catalog JSON. The JSON chat API returns citation objects; the streaming chat emits each as an SSE `citation` event and renders them as clickable inline references.
 
 ## Tests and evaluation
@@ -74,9 +75,9 @@ python -m unittest discover -s tests -v
 python evaluate.py
 ```
 
-The eval script starts an isolated temporary service/database, executes the first 25 supplied intents through the actual token and chat HTTP endpoints, and prints task success, constraint violations, average traced tool calls, latency, and estimated model cost. Cost is reported as `$0` because this implementation makes no model/API calls. Eval numbers are generated at run time; there are no hand-entered benchmark claims.
+The eval script starts an isolated temporary service/database, executes all 40 supplied intents through the actual token and chat HTTP endpoints, and prints task success, constraint violations, average traced tool calls, latency, and estimated model cost. Cost is reported as `$0` because this implementation makes no model/API calls. Eval numbers are generated at run time; there are no hand-entered benchmark claims.
 
-Recorded run (2026-12-26): 25/25 task success (100%), 0 constraint violations, 12.48 average tool calls, 70.7 ms average latency, and $0 estimated model cost. Latency and tool-call averages are local-run measurements and will vary. The bulk-order sample had a ₹1,840 estimated cart against a ₹400 profile budget, so Genie asked before proceeding at the stricter profile limit rather than claiming the cart exceeded ₹2,000.
+Recorded run (2026-12-26): 38/40 task success (95%), 0 constraint violations, 12.85 average tool calls, 113.6 ms average latency, and $0 estimated model cost. The two unsuccessful sample tasks request a dessert under ₹150 while excluding tree nuts in Mumbai and Hyderabad; the bundled catalog has no matching safe dessert there, so Genie refuses rather than recommending unrelated food. Latency and tool-call averages are local-run measurements and will vary. The bulk-order sample had a ₹1,840 estimated cart against a ₹400 profile budget, so Genie asked before proceeding at the stricter profile limit rather than claiming the cart exceeded ₹2,000.
 
 ## API outline
 

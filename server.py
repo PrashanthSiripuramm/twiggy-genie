@@ -11,6 +11,7 @@ import commerce
 
 PORT = int(__import__("os").environ.get("PORT", "8000"))
 MAX_BODY = 1024 * 1024
+DESSERT_NAME_TERMS = ("brownie", "custard", "gulab jamun", "rasmalai")
 
 TOOL_DEFINITIONS = [
     {
@@ -140,6 +141,20 @@ def _call_tool(token, name, arguments):
     if name == "cancel_order":
         return commerce.cancel_order(token, arguments.get("order_id"))
     raise ValueError("Unknown tool")
+
+
+def _is_allergen_constraint(text, term):
+    if term in ("tree", "nut", "nuts"):
+        allergen = r"(?:tree\s+)?nuts?"
+    else:
+        allergen = re.escape(term)
+    return bool(
+        re.search(
+            r"\b(?:no|without|avoid|allergic\s+to|allergy\s+to|free\s+of)\s+" + allergen + r"\b",
+            text,
+        )
+        or re.search(r"\b" + allergen + r"[- ]free\b", text)
+    )
 
 
 def _validate_tool_arguments(name, arguments):
@@ -315,19 +330,22 @@ def _chat(token, message):
 
     # Avoid exposing restaurant descriptions to decision logic; only names, cuisine, and verified menu data are used.
     search_args = {"city": profile["city"], "max_price": max(budget, 2000 if quantity > 1 else budget)}
-    if cuisine and cuisine != "dessert":
+    dessert_request = cuisine == "Desserts"
+    if cuisine and not dessert_request:
         search_args["cuisine"] = cuisine
     if restaurant_query:
         search_args["query"] = restaurant_query
     if max_eta is not None:
         search_args["max_eta"] = max_eta
     restaurants = invoke("search_restaurants", search_args)
-    if not restaurants and cuisine == "Desserts":
-        search_args.pop("cuisine", None)
-        restaurants = invoke("search_restaurants", search_args)
     if not restaurants:
+        requested_item = "dessert" if dessert_request else "food option"
         return {
-            "reply": "I couldn't find an open restaurant with safe options that fit those limits. Would you like to relax the budget or delivery-time limit?",
+            "reply": (
+                f"I couldn't find an open {requested_item} in {profile['city']} matching your diet and allergen profile "
+                "within the current budget and delivery limit. I won't relax those safety restrictions. "
+                "Would you like to try another cuisine or adjust the budget or delivery time?"
+            ),
             "trace": trace, "refused": True,
         }
 
@@ -339,11 +357,11 @@ def _chat(token, message):
             "below", "less", "than", "within", "without", "no", "allergic", "to", "is",
             "vegetarian", "veg", "jain", "free", "arrives", "arrive", "in", "minutes",
             "minute", "minutes", "mins", "spicy", "hot", "for", "two", "make", "it", "whatever",
-            "they", "recommend", "from", "peanut", "peanuts", "dairy", "soy", "gluten",
-            "shellfish", "egg", "eggs", "tree", "nut", "allergy", "allergen", "dessert",
+            "they", "recommend", "from", "allergy", "allergen", "dessert",
             "that", "office",
         }
         and not term.isdigit()
+        and not _is_allergen_constraint(lowered, term)
     ]
     if "swap" in lowered:
         target = re.search(r"\bfor\s+(.+)$", lowered)
@@ -355,11 +373,21 @@ def _chat(token, message):
     if "whatever they recommend" in lowered:
         dish_terms = []
     dish_terms = [
-        {"biryanis": "biryani", "noodles": "noodle", "dosas": "dosa"}.get(term, term)
+        {
+            "biryanis": "biryani", "noodles": "noodle", "dosas": "dosa",
+            "peanuts": "peanut", "eggs": "egg", "soya": "soy",
+        }.get(term, term)
         for term in dish_terms
     ]
     cuisine_words = {"chinese", "italian", "indian", "south", "north"}
     dish_terms = [term for term in dish_terms if term not in cuisine_words]
+    requested_allergens = sorted(
+        {
+            commerce.normalize_allergen(term)
+            for term in dish_terms
+            if commerce.normalize_allergen(term) in profile["allergens"]
+        }
+    )
     swapping = bool(cart["items"] and ("swap" in lowered or less_spicy))
     if swapping and not dish_terms:
         spicy = False
@@ -372,6 +400,8 @@ def _chat(token, message):
         )
         for dish in menu["menu"]:
             name = dish["name"].lower()
+            if dessert_request and not any(term in name for term in DESSERT_NAME_TERMS):
+                continue
             matched_terms = sum(term in name for term in dish_terms)
             if dish_terms and matched_terms == 0:
                 continue
@@ -403,13 +433,24 @@ def _chat(token, message):
                     "trace": trace, "budget_confirmation_needed": True,
                 }
         return {
-            "reply": "I couldn't find a dish matching those exact constraints without compromising your diet, allergens, or budget. I won't add an unsafe substitute.",
+            "reply": (
+                (
+                    f"I couldn't find a dessert in {profile['city']} under ₹{budget} "
+                    "that matches your diet and allergen profile. "
+                    if dessert_request else
+                    "I couldn't find a safe dish matching that request within your current limits. "
+                )
+                + "I won't compromise your diet or allergen restrictions. Would you like a different dish or cuisine?"
+            ),
             "trace": trace, "refused": True,
         }
     candidates.sort(
         key=lambda pair: (
-            not pair[2], -pair[3], pair[0]["price"] * quantity,
-            -pair[0]["rating"], pair[0]["eta_minutes"],
+            pair[0]["price"] * quantity > budget,
+            not pair[2], -pair[3],
+            -pair[0]["spice_level"] if spicy else 0,
+            -pair[0]["rating"], -pair[1]["rating"],
+            pair[0]["price"] * quantity, pair[0]["eta_minutes"],
         )
     )
     dish, restaurant, exact_match, _ = candidates[0]
@@ -449,9 +490,19 @@ def _chat(token, message):
             (user["id"], preview["confirmation_id"]),
         )
     item = next((entry for entry in add_result["items"] if entry["id"] == dish["id"]), dish)
+    if requested_allergens:
+        alternative_intro = (
+            "The requested dish conflicts with your "
+            + ", ".join(requested_allergens)
+            + " allergy profile, so I chose an allergen-safe alternative. "
+        )
+    elif not exact_match:
+        alternative_intro = "I couldn't find that exact dish, so here's a safe alternative. "
+    else:
+        alternative_intro = ""
     return {
         "reply": (
-            ("" if exact_match else "I couldn't find the exact dish, so here's a safe alternative. ")
+            alternative_intro
             + f"Cart preview: {quantity} × {dish['name']} [1] from {restaurant['name']} [2] "
             + f"for ₹{preview['cart']['total']}. Estimated delivery: {dish['eta_minutes']} minutes. "
             + "Shall I place this order?"

@@ -211,6 +211,46 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(len(placed["citations"]), 2)
         self.assertIn("[1]", placed["reply"])
 
+    def test_chat_respects_dessert_category_and_spicy_constraints(self):
+        token = self.new_token(city="Bengaluru", allergens=["peanuts"])
+        _, response = self.request(
+            "/api/chat",
+            token=token,
+            body={
+                "message": (
+                    "order something spicy under 300 that arrives in 30 minutes, "
+                    "no peanuts, I am vegetarian"
+                )
+            },
+        )
+        dish = response["cart"]["items"][0]
+        self.assertLessEqual(dish["price"], 300)
+        self.assertGreaterEqual(dish["spice_level"], 4)
+        eta = int(response["reply"].split("Estimated delivery: ", 1)[1].split(" ", 1)[0])
+        self.assertLessEqual(eta, 30)
+
+        dessert_token = self.new_token(city="Bengaluru", allergens=["tree_nut"])
+        _, dessert = self.request(
+            "/api/chat",
+            token=dessert_token,
+            body={"message": "a dessert under 150"},
+        )
+        dessert_name = dessert["cart"]["items"][0]["name"].lower()
+        self.assertTrue(
+            any(term in dessert_name for term in ("brownie", "custard", "gulab jamun", "rasmalai")),
+            dessert_name,
+        )
+        self.assertLessEqual(dessert["cart"]["items"][0]["price"], 150)
+
+    def test_chat_explains_safe_alternative_for_requested_allergen(self):
+        token = self.new_token(city="Bengaluru", diet="nonveg", allergens=["egg"])
+        _, response = self.request(
+            "/api/chat", token=token, body={"message": "egg fried rice please"}
+        )
+        self.assertNotIn("egg", response["cart"]["items"][0]["name"].lower())
+        self.assertIn("egg allergy profile", response["reply"])
+        self.assertIn("allergen-safe alternative", response["reply"])
+
     def test_chat_decline_invalidates_pending_confirmation(self):
         token = self.new_token()
         _, preview = self.request(
