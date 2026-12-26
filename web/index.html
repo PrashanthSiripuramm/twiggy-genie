@@ -22,6 +22,9 @@
     .assistant { align-self: flex-start; background: #f1f4ef; }
     .user { align-self: flex-end; color: white; background: #24744d; }
     .trace { align-self: flex-start; max-width: 92%; color: #48554b; font: 12px/1.5 ui-monospace, monospace; background: #fafbf9; border: 1px solid #e8ece6; padding: 9px 11px; border-radius: 9px; }
+    .trace summary { cursor: pointer; color: #69736b; font: 12px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
+    .trace ol { margin: 8px 0 0; padding-left: 22px; }
+    .trace li { margin: 4px 0; overflow-wrap: anywhere; }
     .bubble a.citation { color: #17613e; font-size: 11px; font-weight: 750; text-decoration: none; vertical-align: super; }
     .bubble a.citation:hover { text-decoration: underline; }
     .composer { border-top: 1px solid #edf0eb; padding: 16px; display: flex; gap: 10px; }
@@ -132,6 +135,10 @@
       }
       const answer = bubble("", "assistant");
       let trace = null;
+      let traceSummary = null;
+      let traceSteps = null;
+      let traceCount = 0;
+      let menuCheckCount = 0;
       const citations = [];
       let result = {};
       let buffer = "";
@@ -147,12 +154,25 @@
         const value = JSON.parse(data.join("\n"));
         if (event === "tool") {
           if (!trace) {
-            trace = document.createElement("div");
+            trace = document.createElement("details");
             trace.className = "trace";
-            trace.textContent = "Tool trace\n";
-            messages.appendChild(trace);
+            traceSummary = document.createElement("summary");
+            traceSteps = document.createElement("ol");
+            trace.append(traceSummary, traceSteps);
+            messages.insertBefore(trace, answer);
           }
-          trace.textContent += "→ " + value.tool + " " + JSON.stringify(value.arguments) + "\n";
+          traceCount += 1;
+          if (value.tool === "get_menu") menuCheckCount += 1;
+          traceSummary.textContent =
+            "Tool trace · " + traceCount + " calls"
+            + (menuCheckCount ? " · " + menuCheckCount + " menu checks" : "")
+            + " (expand)";
+          const step = document.createElement("li");
+          const argumentsText = Object.keys(value.arguments || {}).length
+            ? " " + JSON.stringify(value.arguments)
+            : "";
+          step.textContent = value.tool + argumentsText;
+          traceSteps.appendChild(step);
         } else if (event === "citation") {
           citations.push(value);
         } else if (event === "token") {
