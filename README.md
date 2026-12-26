@@ -14,6 +14,12 @@ python server.py
 
 Open [http://localhost:8000](http://localhost:8000). The default SQLite database is `twiggy.sqlite3` beside `server.py` and is initialized from the bundled JSON dataset on first run. Set `PORT` or `TWIGGY_DB` to override the defaults.
 
+## Render deployment
+
+The repository includes a Render Blueprint in `render.yaml`. In Render, choose **New → Blueprint**, connect `PrashanthSiripuramm/twiggy-genie`, and deploy the `twiggy-genie` free web service. Render supplies the public HTTPS URL after the first build; the root page serves Genie and `/mcp` is the remote MCP endpoint.
+
+The free instance uses local ephemeral SQLite storage: catalog data is re-seeded at startup, while user accounts, carts, and orders are not guaranteed to survive a restart or redeploy. Use a managed persistent database before relying on this for production orders.
+
 ## Authentication
 
 Automated-evaluation tokens are issued by `POST /api/eval/token`; every call creates a fresh user:
