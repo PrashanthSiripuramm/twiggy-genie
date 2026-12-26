@@ -22,6 +22,8 @@
     .assistant { align-self: flex-start; background: #f1f4ef; }
     .user { align-self: flex-end; color: white; background: #24744d; }
     .trace { align-self: flex-start; max-width: 92%; color: #48554b; font: 12px/1.5 ui-monospace, monospace; background: #fafbf9; border: 1px solid #e8ece6; padding: 9px 11px; border-radius: 9px; }
+    .bubble a.citation { color: #17613e; font-size: 11px; font-weight: 750; text-decoration: none; vertical-align: super; }
+    .bubble a.citation:hover { text-decoration: underline; }
     .composer { border-top: 1px solid #edf0eb; padding: 16px; display: flex; gap: 10px; }
     input, select, button { font: inherit; }
     .composer input { flex: 1; min-width: 0; border: 1px solid #dfe4dc; border-radius: 10px; padding: 12px; }
@@ -92,6 +94,32 @@
       if (!response.ok) throw new Error(data.error || "Request failed");
       return data;
     }
+    function renderInlineCitations(element, citations) {
+      const text = element.textContent;
+      const fragment = document.createDocumentFragment();
+      const marker = /\[(\d+)\]/g;
+      let previous = 0;
+      let match;
+      while ((match = marker.exec(text)) !== null) {
+        fragment.appendChild(document.createTextNode(text.slice(previous, match.index)));
+        const citation = citations[Number(match[1]) - 1];
+        if (citation && citation.url.startsWith("https://github.com/PrashanthSiripuramm/twiggy-genie/blob/main/data/")) {
+          const link = document.createElement("a");
+          link.className = "citation";
+          link.href = citation.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = match[0];
+          link.setAttribute("aria-label", "Source: " + citation.label + " (" + citation.source_id + ")");
+          fragment.appendChild(link);
+        } else {
+          fragment.appendChild(document.createTextNode(match[0]));
+        }
+        previous = marker.lastIndex;
+      }
+      fragment.appendChild(document.createTextNode(text.slice(previous)));
+      element.replaceChildren(fragment);
+    }
     async function streamChat(text) {
       const response = await fetch("/api/chat/stream", {
         method:"POST",
@@ -104,6 +132,7 @@
       }
       const answer = bubble("", "assistant");
       let trace = null;
+      const citations = [];
       let result = {};
       let buffer = "";
       const decoder = new TextDecoder();
@@ -124,6 +153,8 @@
             messages.appendChild(trace);
           }
           trace.textContent += "→ " + value.tool + " " + JSON.stringify(value.arguments) + "\n";
+        } else if (event === "citation") {
+          citations.push(value);
         } else if (event === "token") {
           answer.textContent += value.text;
           messages.scrollTop = messages.scrollHeight;
@@ -144,6 +175,7 @@
         if (part.done) break;
       }
       if (buffer.trim()) consume(buffer);
+      if (citations.length) renderInlineCitations(answer, citations);
       if (result.cart) renderCart(result.cart);
       else renderCart(await request("/api/cart"));
     }

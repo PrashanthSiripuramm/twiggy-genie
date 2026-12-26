@@ -177,6 +177,26 @@ def _to_json(value):
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _catalog_citations(dishes, restaurant):
+    citations = [
+        commerce.catalog_citation(
+            "dishes.json", dish["dish_id"] if "dish_id" in dish else dish["id"],
+            dish["name"],
+        )
+        for dish in dishes
+    ]
+    citations.append(
+        commerce.catalog_citation(
+            "restaurants.json", restaurant["id"], restaurant["name"]
+        )
+    )
+    return citations
+
+
+def _citation_markers(citations):
+    return "".join(f"[{number}]" for number in range(1, len(citations) + 1))
+
+
 def _chat(token, message):
     if not isinstance(message, str) or not message.strip():
         raise ValueError("message is required")
@@ -203,9 +223,16 @@ def _chat(token, message):
         order = invoke("place_order", {"confirmation_id": pending["confirmation_id"]})
         with commerce.connect() as db:
             db.execute("DELETE FROM pending_chat WHERE user_id = ?", (user["id"],))
+        citations = _catalog_citations(
+            order["items"],
+            {"id": order["restaurant_id"], "name": order["restaurant"]},
+        )
         return {
-            "reply": "Your order is placed. Order " + order["order_id"] + " is currently " + order["status"] + ".",
-            "order": order, "trace": trace,
+            "reply": (
+                "Your order is placed. Order " + order["order_id"] + " is currently "
+                + order["status"] + ". Sources: " + _citation_markers(citations)
+            ),
+            "order": order, "trace": trace, "citations": citations,
         }
     if re.fullmatch(r"(no|no thanks|don't|do not|cancel|not now)[.! ]*", lowered):
         declined = commerce.decline_chat_confirmation(token)
@@ -230,6 +257,7 @@ def _chat(token, message):
         }
     if cart["items"] and re.search(r"\bmake it two\b", lowered):
         first = cart["items"][0]
+        citations = _catalog_citations([first], cart["restaurant"])
         changed = invoke("add_to_cart", {"dish_id": first["id"], "quantity": 1})
         preview = invoke("preview_order")
         with commerce.connect() as db:
@@ -242,10 +270,13 @@ def _chat(token, message):
                 (user["id"], preview["confirmation_id"]),
             )
         return {
-            "reply": "Updated your cart to two. The total is ₹%s. Shall I place this order?"
-            % preview["cart"]["total"],
+            "reply": (
+                f"Updated your cart to two × {first['name']} [1] from "
+                f"{cart['restaurant']['name']} [2]. The total is ₹{preview['cart']['total']}. "
+                "Shall I place this order?"
+            ),
             "cart": changed, "confirmation_id": preview["confirmation_id"],
-            "trace": trace, "awaiting_confirmation": True,
+            "trace": trace, "awaiting_confirmation": True, "citations": citations,
         }
 
     budget_match = re.search(
@@ -407,6 +438,7 @@ def _chat(token, message):
         },
     )
     preview = invoke("preview_order")
+    citations = _catalog_citations([dish], restaurant)
     with commerce.connect() as db:
         user = commerce._user(db, token)
         db.execute(
@@ -420,12 +452,12 @@ def _chat(token, message):
     return {
         "reply": (
             ("" if exact_match else "I couldn't find the exact dish, so here's a safe alternative. ")
-            + f"Cart preview: {quantity} × {dish['name']} from {restaurant['name']} "
+            + f"Cart preview: {quantity} × {dish['name']} [1] from {restaurant['name']} [2] "
             + f"for ₹{preview['cart']['total']}. Estimated delivery: {dish['eta_minutes']} minutes. "
             + "Shall I place this order?"
         ),
         "cart": preview["cart"], "confirmation_id": preview["confirmation_id"],
-        "trace": trace, "awaiting_confirmation": True,
+        "trace": trace, "awaiting_confirmation": True, "citations": citations,
     }
 
 
@@ -466,10 +498,15 @@ class Handler(BaseHTTPRequestHandler):
 
         for step in result.get("trace", []):
             emit("tool", step)
+        for citation in result.get("citations", []):
+            emit("citation", citation)
         reply = result.get("reply", "")
         for start in range(0, len(reply), 32):
             emit("token", {"text": reply[start:start + 32]})
-        metadata = {key: value for key, value in result.items() if key not in ("reply", "trace")}
+        metadata = {
+            key: value for key, value in result.items()
+            if key not in ("reply", "trace", "citations")
+        }
         emit("result", metadata)
         emit("done", {})
 

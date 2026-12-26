@@ -24,6 +24,8 @@ CITY_CENTERS = {
 }
 ORDER_STATES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
 CONFIRMATION_TTL_SECONDS = 300
+CATALOG_SOURCE_URL = "https://github.com/PrashanthSiripuramm/twiggy-genie/blob/main/data"
+CATALOG_SOURCE_LINES = {}
 
 
 @contextmanager
@@ -42,6 +44,18 @@ def connect():
 
 
 def initialize():
+    for filename in ("dishes.json", "restaurants.json"):
+        if filename not in CATALOG_SOURCE_LINES:
+            source_lines = {}
+            for line_number, line in enumerate(
+                (DATA / filename).read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                field = line.strip()
+                if field.startswith('"id":'):
+                    record_id = json.loads(field.split(":", 1)[1].rstrip(",").strip())
+                    source_lines[record_id] = line_number
+            CATALOG_SOURCE_LINES[filename] = source_lines
+
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with connect() as db:
         db.executescript(
@@ -111,6 +125,20 @@ def initialize():
                     for item in dishes
                 ],
             )
+
+
+def catalog_citation(filename, record_id, label):
+    if filename not in CATALOG_SOURCE_LINES:
+        raise ValueError("Unsupported catalog source")
+    line_number = CATALOG_SOURCE_LINES[filename].get(record_id)
+    if line_number is None:
+        raise LookupError("Catalog source record not found")
+    return {
+        "label": label,
+        "source_id": record_id,
+        "source_file": "data/" + filename,
+        "url": f"{CATALOG_SOURCE_URL}/{filename}#L{line_number}",
+    }
 
 
 def normalize_allergen(value):
@@ -574,6 +602,7 @@ def place_order(token, confirmation_id):
         return {
             "order_id": order_id, "status": "PLACED", "total": cart["total"],
             "items": items, "restaurant": cart["restaurant"]["name"],
+            "restaurant_id": cart["restaurant"]["id"],
         }
 
 

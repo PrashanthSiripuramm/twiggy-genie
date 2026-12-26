@@ -189,11 +189,27 @@ class ContractTests(unittest.TestCase):
         )
         self.assertTrue(response["awaiting_confirmation"])
         self.assertNotIn("order", response)
+        citations = response["citations"]
+        self.assertEqual(len(citations), 2)
+        self.assertEqual(
+            [citation["source_file"] for citation in citations],
+            ["data/dishes.json", "data/restaurants.json"],
+        )
+        self.assertIn("[1]", response["reply"])
+        self.assertIn("[2]", response["reply"])
+        for citation in citations:
+            line_number = int(citation["url"].rsplit("#L", 1)[1])
+            source_lines = commerce.CATALOG_SOURCE_LINES[
+                Path(citation["source_file"]).name
+            ]
+            self.assertEqual(source_lines[citation["source_id"]], line_number)
         _, placed = self.request(
             "/api/chat", token=token,
             body={"message": "yes please"},
         )
         self.assertEqual(placed["order"]["status"], "PLACED")
+        self.assertEqual(len(placed["citations"]), 2)
+        self.assertIn("[1]", placed["reply"])
 
     def test_chat_decline_invalidates_pending_confirmation(self):
         token = self.new_token()
@@ -220,6 +236,7 @@ class ContractTests(unittest.TestCase):
             self.assertEqual(response.headers.get_content_type(), "text/event-stream")
             body = response.read().decode("utf-8")
         self.assertIn("event: tool", body)
+        self.assertIn("event: citation", body)
         self.assertIn("event: token", body)
         self.assertIn("event: result", body)
         self.assertIn("event: done", body)

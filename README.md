@@ -65,6 +65,7 @@ The server exposes `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
 - Cart additions are capped at ₹2,000. Preview also checks the user's default budget; Genie separately asks before requests above that profile limit.
 - Orders progress through `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` in ten-second simulator intervals; tracking advances status based on elapsed time. Cancellation is available before preparation.
 - Genie returns one clarification for an underspecified request, displays a preview, and does not place an order until the user explicitly says yes.
+- Recommendation and order-confirmation replies include numbered citations linking to the exact dish and restaurant records in the public catalog JSON. The JSON chat API returns citation objects; the streaming chat emits each as an SSE `citation` event and renders them as clickable inline references.
 
 ## Tests and evaluation
 

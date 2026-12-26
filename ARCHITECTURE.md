@@ -24,6 +24,8 @@ The user's explicit address coordinates are used when present; otherwise the sel
 
 Genie uses rule-based parsing and the same commerce operations as MCP. It asks for cuisine/dish or budget/time constraints if the request has no actionable preference. Matching is deterministic: the user's city/profile and explicit constraints are applied before selecting a dish; the restaurant description is not part of ranking. It responds with a cart preview and stores the corresponding pending confirmation for that user's next explicit affirmative chat turn. This prototype does not call an LLM; a future model can be added as a planner, but the commerce eligibility and confirmation checks must remain enforced in code.
 
+Recommended dishes and placed chat orders carry numbered citations to the matching dish and restaurant records. Startup indexes the JSON catalog record lines, so citations link directly to the relevant record in the public GitHub dataset. The JSON API returns these citation objects and SSE sends `citation` events for the UI to render as inline links.
+
 ## Evaluation
 
 `evaluate.py` launches a service against a temporary SQLite database, sends the first 25 dataset intents through HTTP, and reports task success and observed safety outcomes along with tool-call count, latency, and model cost. The cost is zero because no external model is used. The output is generated per run and is not treated as a static quality claim.
